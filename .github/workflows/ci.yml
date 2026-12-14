@@ -28,9 +28,5 @@ jobs:
           ./build/kernrag -v
           ./build/kernrag -h
 
-      - name: Run patcher unit tests
-        run: |
-          if [ -f tests/test_patcher.c ]; then
-            gcc -std=c11 -Wall -Wextra -Wpedantic -g -fsanitize=address,undefined -Iinclude tests/test_patcher.c src/patcher.c -o build/test_patcher
-            ./build/test_patcher
-          fi
+      - name: Run unit tests
+        run: make test

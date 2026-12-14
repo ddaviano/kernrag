@@ -23,6 +23,10 @@ static void trim_trailing_newline(char *buf, size_t *len) {
     }
 }
 
+static int has_parent_traversal(const char *path) {
+    return strstr(path, "..") != NULL;
+}
+
 static int ensure_parent_dirs(const char *filepath) {
     char tmp[512];
     snprintf(tmp, sizeof(tmp), "%s", filepath);
@@ -42,6 +46,10 @@ static int apply_single_patch(const char *filepath,
                               const char *search_block,
                               const char *replace_block,
                               PatchBackup *backup_once) {
+    if (!filepath || !*filepath || has_parent_traversal(filepath)) {
+        return -1;
+    }
+
     FILE *fp = fopen(filepath, "rb");
     if (!fp) {
         return -1;
@@ -112,6 +120,213 @@ static int apply_single_patch(const char *filepath,
         backup_once->valid = 1;
     } else {
         free(content);
+    }
+
+    return 0;
+}
+
+static PatchBackup *tx_get_or_add_slot(PatchTransaction *tx, const char *filepath) {
+    if (!tx || !filepath) {
+        return NULL;
+    }
+    for (size_t i = 0; i < tx->count; i++) {
+        if (strcmp(tx->items[i].filepath, filepath) == 0) {
+            return &tx->items[i];
+        }
+    }
+    if (tx->count == tx->cap) {
+        size_t new_cap = tx->cap ? tx->cap * 2 : 8;
+        PatchBackup *tmp = realloc(tx->items, new_cap * sizeof(PatchBackup));
+        if (!tmp) {
+            return NULL;
+        }
+        tx->items = tmp;
+        tx->cap = new_cap;
+    }
+    PatchBackup *slot = &tx->items[tx->count++];
+    memset(slot, 0, sizeof(*slot));
+    return slot;
+}
+
+void patcher_transaction_free(PatchTransaction *tx) {
+    if (!tx) {
+        return;
+    }
+    for (size_t i = 0; i < tx->count; i++) {
+        patcher_backup_free(&tx->items[i]);
+    }
+    free(tx->items);
+    tx->items = NULL;
+    tx->count = 0;
+    tx->cap = 0;
+}
+
+int patcher_rollback_transaction(PatchTransaction *tx) {
+    if (!tx) {
+        return -1;
+    }
+    int status = 0;
+    for (size_t i = tx->count; i > 0; i--) {
+        PatchBackup *b = &tx->items[i - 1];
+        if (b->valid) {
+            if (patcher_undo(b) != 0) {
+                status = -1;
+            }
+        }
+    }
+    patcher_transaction_free(tx);
+    return status;
+}
+
+int patcher_apply_transaction(const char *ai_response,
+                              const char *fallback_filepath,
+                              PatchTransaction *out_tx,
+                              int *out_applied_count) {
+    if (!ai_response || !out_applied_count) {
+        return -1;
+    }
+
+    *out_applied_count = 0;
+
+    const char *search_tag = "<<<SEARCH>>>";
+    const char *replace_tag = "<<<REPLACE>>>";
+    const char *end_tag = "<<<END>>>";
+
+    char current_file[512] = {0};
+    if (fallback_filepath && *fallback_filepath) {
+        snprintf(current_file, sizeof(current_file), "%s", fallback_filepath);
+    }
+
+    PatchTransaction tx;
+    memset(&tx, 0, sizeof(tx));
+
+    const char *cursor = ai_response;
+    int found_any_block = 0;
+    int failed = 0;
+    int fail_code = -1;
+
+    while ((cursor = strstr(cursor, search_tag)) != NULL) {
+        const char *f_start = strstr(ai_response, "<<<FILE:");
+        while (f_start && f_start < cursor) {
+            const char *next_f = strstr(f_start + 8, "<<<FILE:");
+            if (next_f && next_f < cursor) {
+                f_start = next_f;
+            } else {
+                break;
+            }
+        }
+        if (f_start && f_start < cursor) {
+            f_start += 8;
+            while (*f_start == ' ' || *f_start == '"' || *f_start == '`') {
+                f_start++;
+            }
+            const char *f_end = strstr(f_start, ">>>");
+            if (f_end && f_end < cursor) {
+                size_t flen = (size_t)(f_end - f_start);
+                while (flen > 0 && (f_start[flen - 1] == ' ' || f_start[flen - 1] == '"' || f_start[flen - 1] == '`')) {
+                    flen--;
+                }
+                if (flen > 0 && flen < sizeof(current_file)) {
+                    memcpy(current_file, f_start, flen);
+                    current_file[flen] = '\0';
+                }
+            }
+        }
+
+        const char *s_body = cursor + strlen(search_tag);
+        trim_leading_newline(&s_body);
+
+        const char *r_tag = strstr(s_body, replace_tag);
+        if (!r_tag) {
+            failed = 1;
+            fail_code = -1;
+            break;
+        }
+        size_t slen = (size_t)(r_tag - s_body);
+        char *s_buf = malloc(slen + 1);
+        if (!s_buf) {
+            failed = 1;
+            fail_code = -1;
+            break;
+        }
+        memcpy(s_buf, s_body, slen);
+        s_buf[slen] = '\0';
+        trim_trailing_newline(s_buf, &slen);
+
+        const char *r_body = r_tag + strlen(replace_tag);
+        trim_leading_newline(&r_body);
+
+        const char *e_tag = strstr(r_body, end_tag);
+        if (!e_tag) {
+            e_tag = strstr(r_body, "\n```");
+        }
+        if (!e_tag) {
+            free(s_buf);
+            failed = 1;
+            fail_code = -1;
+            break;
+        }
+
+        size_t rlen = (size_t)(e_tag - r_body);
+        char *r_buf = malloc(rlen + 1);
+        if (!r_buf) {
+            free(s_buf);
+            failed = 1;
+            fail_code = -1;
+            break;
+        }
+        memcpy(r_buf, r_body, rlen);
+        r_buf[rlen] = '\0';
+        trim_trailing_newline(r_buf, &rlen);
+
+        found_any_block = 1;
+        if (slen == 0 || !current_file[0]) {
+            free(s_buf);
+            free(r_buf);
+            failed = 1;
+            fail_code = -1;
+            break;
+        }
+
+        PatchBackup *slot = tx_get_or_add_slot(&tx, current_file);
+        if (!slot) {
+            free(s_buf);
+            free(r_buf);
+            failed = 1;
+            fail_code = -1;
+            break;
+        }
+
+        int rc = apply_single_patch(current_file, s_buf, r_buf, slot);
+        free(s_buf);
+        free(r_buf);
+
+        if (rc != 0) {
+            failed = 1;
+            fail_code = rc;
+            break;
+        }
+
+        (*out_applied_count)++;
+        cursor = e_tag + 3;
+    }
+
+    if (!found_any_block) {
+        patcher_transaction_free(&tx);
+        return -1;
+    }
+
+    if (failed || *out_applied_count == 0) {
+        patcher_rollback_transaction(&tx);
+        *out_applied_count = 0;
+        return fail_code;
+    }
+
+    if (out_tx) {
+        patcher_transaction_free(out_tx);
+        *out_tx = tx;
+    } else {
+        patcher_transaction_free(&tx);
     }
 
     return 0;
@@ -245,10 +460,6 @@ int patcher_apply_all(const char *ai_response,
     }
 
     return 0;
-}
-
-static int has_parent_traversal(const char *path) {
-    return strstr(path, "..") != NULL;
 }
 
 int patcher_create_new_file(const char *ai_response,

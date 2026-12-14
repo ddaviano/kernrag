@@ -18,14 +18,14 @@ build/%.o: src/%.c
 clean:
 	rm -rf build
 
-.PHONY: all clean
-
 install: all
 	install -Dm755 build/kernrag $(HOME)/.local/bin/kernrag
 
 test:
 	@mkdir -p build
-	$(CC) $(CFLAGS) -Iinclude tests/test_patcher.c src/patcher.c -o build/test_patcher
+	$(CC) $(CFLAGS) tests/test_patcher.c src/patcher.c -o build/test_patcher
 	./build/test_patcher
+	$(CC) $(CFLAGS) tests/test_chunker.c src/chunker.c -o build/test_chunker
+	./build/test_chunker
 
-.PHONY: install test
+.PHONY: all clean install test

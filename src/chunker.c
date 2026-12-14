@@ -1,6 +1,8 @@
 #define _POSIX_C_SOURCE 200809L
 #include "../include/chunker.h"
+#include <ctype.h>
 #include <dirent.h>
+#include <fnmatch.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,6 +11,80 @@
 
 #define CHUNK_MAX_LINES 45
 #define CHUNK_OVERLAP_LINES 8
+
+typedef struct {
+    char **patterns;
+    size_t count;
+    size_t cap;
+} IgnoreList;
+
+static void ignore_list_free(IgnoreList *list) {
+    if (!list) return;
+    for (size_t i = 0; i < list->count; i++) {
+        free(list->patterns[i]);
+    }
+    free(list->patterns);
+    list->patterns = NULL;
+    list->count = 0;
+    list->cap = 0;
+}
+
+static void ignore_list_load(IgnoreList *list, const char *root_dir) {
+    memset(list, 0, sizeof(*list));
+    char ignore_path[1024];
+    int n = snprintf(ignore_path, sizeof(ignore_path), "%s/.kernragignore", root_dir);
+    if (n < 0 || (size_t)n >= sizeof(ignore_path)) {
+        return;
+    }
+
+    FILE *fp = fopen(ignore_path, "r");
+    if (!fp) {
+        return;
+    }
+
+    char line[512];
+    while (fgets(line, sizeof(line), fp)) {
+        char *p = line;
+        while (*p && isspace((unsigned char)*p)) p++;
+        if (*p == '\0' || *p == '#') continue;
+
+        size_t len = strlen(p);
+        while (len > 0 && (isspace((unsigned char)p[len - 1]) || p[len - 1] == '/')) {
+            p[--len] = '\0';
+        }
+        if (len == 0) continue;
+
+        if (list->count == list->cap) {
+            size_t new_cap = list->cap ? list->cap * 2 : 16;
+            char **tmp = realloc(list->patterns, new_cap * sizeof(char *));
+            if (!tmp) break;
+            list->patterns = tmp;
+            list->cap = new_cap;
+        }
+        list->patterns[list->count] = strdup(p);
+        if (list->patterns[list->count]) {
+            list->count++;
+        }
+    }
+    fclose(fp);
+}
+
+static int ignore_list_matches(const IgnoreList *list, const char *rel_path, const char *basename) {
+    if (!list || list->count == 0) return 0;
+    for (size_t i = 0; i < list->count; i++) {
+        const char *pat = list->patterns[i];
+        if (strchr(pat, '/')) {
+            if (fnmatch(pat, rel_path, FNM_PATHNAME) == 0) {
+                return 1;
+            }
+        } else {
+            if (fnmatch(pat, basename, 0) == 0 || fnmatch(pat, rel_path, 0) == 0) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
 
 static int is_supported_file(const char *filename) {
     if (strcmp(filename, "Makefile") == 0 ||
@@ -148,21 +224,30 @@ int chunker_process_file(const char *filepath, ChunkCallback callback,
     return 0;
 }
 
-int chunker_scan_dir(const char *root_dir, ChunkCallback callback, void *user_data) {
-    if (!root_dir || !callback) {
-        return -1;
-    }
-
-    DIR *dir = opendir(root_dir);
+static int scan_dir_recursive(const char *curr_dir, size_t root_len,
+                              const IgnoreList *ignores,
+                              ChunkCallback callback, void *user_data) {
+    DIR *dir = opendir(curr_dir);
     if (!dir) {
         return -1;
     }
 
     struct dirent *entry;
     while ((entry = readdir(dir)) != NULL) {
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
+            continue;
+        }
+
         char full_path[1024];
-        int written = snprintf(full_path, sizeof(full_path), "%s/%s", root_dir, entry->d_name);
+        int written = snprintf(full_path, sizeof(full_path), "%s/%s", curr_dir, entry->d_name);
         if (written < 0 || (size_t)written >= sizeof(full_path)) {
+            continue;
+        }
+
+        const char *rel_path = full_path + root_len;
+        while (*rel_path == '/') rel_path++;
+
+        if (ignore_list_matches(ignores, rel_path, entry->d_name)) {
             continue;
         }
 
@@ -180,7 +265,7 @@ int chunker_scan_dir(const char *root_dir, ChunkCallback callback, void *user_da
                 continue;
             }
 
-            if (chunker_scan_dir(full_path, callback, user_data) != 0) {
+            if (scan_dir_recursive(full_path, root_len, ignores, callback, user_data) != 0) {
                 closedir(dir);
                 return -1;
             }
@@ -198,4 +283,22 @@ int chunker_scan_dir(const char *root_dir, ChunkCallback callback, void *user_da
 
     closedir(dir);
     return 0;
+}
+
+int chunker_scan_dir(const char *root_dir, ChunkCallback callback, void *user_data) {
+    if (!root_dir || !callback) {
+        return -1;
+    }
+
+    IgnoreList ignores;
+    ignore_list_load(&ignores, root_dir);
+
+    size_t root_len = strlen(root_dir);
+    while (root_len > 1 && root_dir[root_len - 1] == '/') {
+        root_len--;
+    }
+
+    int rc = scan_dir_recursive(root_dir, root_len, &ignores, callback, user_data);
+    ignore_list_free(&ignores);
+    return rc;
 }

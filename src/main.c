@@ -10,7 +10,7 @@
 #include <sys/stat.h>
 
 #ifndef KERNRAG_VERSION
-#define KERNRAG_VERSION "2.0.0"
+#define KERNRAG_VERSION "2.1.0"
 #endif
 
 void print_stats(const char *db_path);

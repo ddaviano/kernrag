@@ -16,12 +16,24 @@ typedef struct {
     int valid;
 } PatchBackup;
 
+typedef struct {
+    PatchBackup *items;
+    size_t count;
+    size_t cap;
+} PatchTransaction;
+
 int patcher_apply_all(const char *ai_response,
                       const char *fallback_filepath,
                       PatchBackup *out_backup,
                       char *out_filepath,
                       size_t filepath_size,
                       int *out_applied_count);
+int patcher_apply_transaction(const char *ai_response,
+                              const char *fallback_filepath,
+                              PatchTransaction *out_tx,
+                              int *out_applied_count);
+int patcher_rollback_transaction(PatchTransaction *tx);
+void patcher_transaction_free(PatchTransaction *tx);
 int patcher_create_new_file(const char *ai_response,
                             const char *fallback_filepath,
                             char *out_filepath,

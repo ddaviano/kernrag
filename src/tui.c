@@ -34,7 +34,7 @@ typedef struct {
     char cmd_hist[MAX_CMD_HISTORY][512];
     int cmd_hist_count;
     int cmd_hist_pos;
-    PatchBackup backup;
+    PatchTransaction tx;
     CodeChunk *chunks;
     int chunk_count;
     int selected_chunk;
@@ -654,10 +654,8 @@ static void handle_agent_command(TuiState *st, RagDB *db, const char *goal) {
     }
 
     if (strstr(st->last_ai_reply.text, "<<<SEARCH>>>")) {
-        char patched[512] = {0};
         int count = 0;
-        if (patcher_apply_all(st->last_ai_reply.text, NULL, &st->backup,
-                              patched, sizeof(patched), &count) == 0) {
+        if (patcher_apply_transaction(st->last_ai_reply.text, NULL, &st->tx, &count) == 0) {
             char msg[640];
             snprintf(msg, sizeof(msg), "[Agent] Menerapkan %d blok patch kode.\n", count);
             chat_append(&st->log, msg);
@@ -858,15 +856,18 @@ static void handle_fix_command(TuiState *st, RagDB *db, const char *instruction)
     int ans = getch();
     if (ans == 'y' || ans == 'Y') {
         char patched_file[512] = {0};
+        if (active_file) snprintf(patched_file, sizeof(patched_file), "%s", active_file);
         int applied_count = 0;
-        int apply_rc = patcher_apply_all(st->last_ai_reply.text, active_file,
-                                         &st->backup, patched_file, sizeof(patched_file),
-                                         &applied_count);
+        int apply_rc = patcher_apply_transaction(st->last_ai_reply.text, active_file,
+                                                 &st->tx, &applied_count);
         if (apply_rc == 0) {
+            if (!patched_file[0] && st->tx.count > 0) {
+                snprintf(patched_file, sizeof(patched_file), "%s", st->tx.items[0].filepath);
+            }
             char ok_msg[640];
             snprintf(ok_msg, sizeof(ok_msg),
-                     "[Patch] Berhasil menerapkan %d blok perubahan ke '%s' (gunakan /undo untuk revert).\n\n",
-                     applied_count, patched_file);
+                     "[Patch] Berhasil menerapkan %d blok perubahan lintas %zu file (gunakan /undo untuk revert atomik).\n\n",
+                     applied_count, st->tx.count);
             chat_append(&st->log, ok_msg);
             run_index(st, db, st->repo_dir);
             reset_context_chunks(st);
@@ -1071,18 +1072,23 @@ int tui_run(RagDB *db, const char *initial_dir, const char *default_model, int f
                     handle_agent_command(&st, db, goal);
                 }
             } else if (strcmp(input, "/undo") == 0) {
-                char restored_path[512];
-                snprintf(restored_path, sizeof(restored_path), "%s", st.backup.filepath);
-                if (patcher_undo(&st.backup) == 0) {
+                size_t file_count = st.tx.count;
+                char restored_path[512] = {0};
+                if (file_count > 0) {
+                    snprintf(restored_path, sizeof(restored_path), "%s", st.tx.items[0].filepath);
+                }
+                if (file_count > 0 && patcher_rollback_transaction(&st.tx) == 0) {
                     char msg[640];
-                    snprintf(msg, sizeof(msg), "[Undo] File '%s' dikembalikan ke kondisi sebelum patch.\n\n",
-                             restored_path);
+                    snprintf(msg, sizeof(msg), "[Undo] %zu file dikembalikan secara atomik ke kondisi sebelum patch.\n\n",
+                             file_count);
                     chat_append(&st.log, msg);
                     run_index(&st, db, st.repo_dir);
                     reset_context_chunks(&st);
-                    db_search_file(db, restored_path, 10, &st.chunks, &st.chunk_count);
+                    if (restored_path[0]) {
+                        db_search_file(db, restored_path, 10, &st.chunks, &st.chunk_count);
+                    }
                 } else {
-                    chat_append(&st.log, "[Undo] Tidak ada patch sebelumnya yang bisa dikembalikan.\n\n");
+                    chat_append(&st.log, "[Undo] Tidak ada transaksi patch sebelumnya yang bisa dikembalikan.\n\n");
                 }
             } else if (strcmp(input, "/files") == 0) {
                 char files_buf[4096];
@@ -1219,7 +1225,7 @@ int tui_run(RagDB *db, const char *initial_dir, const char *default_model, int f
 
     reset_context_chunks(&st);
     history_clear(&st);
-    patcher_backup_free(&st.backup);
+    patcher_transaction_free(&st.tx);
     free(st.log.text);
     free(st.last_ai_reply.text);
     delwin(st.chat_win);
