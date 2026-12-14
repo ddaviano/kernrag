@@ -1,0 +1,35 @@
+name: Build and Test
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc make libsqlite3-dev libcurl4-openssl-dev libncursesw5-dev
+
+      - name: Build kernrag with sanitizers
+        run: make clean
+        run: make
+
+      - name: Verify CLI flags
+        run: ./build/kernrag -v
+        run: ./build/kernrag -h
+        run: ./build/kernrag -b /tmp/ci_test.db -s
+
+      - name: Run patcher unit tests
+        run: |
+          if [ -f tests/test_patcher.c ]; then
+            gcc -std=c11 -Wall -Wextra -Wpedantic -g -fsanitize=address,undefined -Iinclude tests/test_patcher.c src/patcher.c -o build/test_patcher
+            ./build/test_patcher
+          fi

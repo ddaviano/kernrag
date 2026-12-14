@@ -1,82 +1,46 @@
+#define _POSIX_C_SOURCE 200809L
+#include "../include/patcher.h"
+
+#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include "../include/patcher.h"
-#include "../include/tui.h"
-#include "../include/chunker.h"
-#include "../include/db.h"
 
-// Mock functions for testing purposes
-static RagDB mock_db = {NULL, NULL, 0};
-static int mock_db_insert_callback(const CodeChunk *chunk, void *user_data) {
-    return 0;
-}
-static int mock_db_search_file(RagDB *db, const char *filepath_pattern, int limit, CodeChunk **out_results, int *out_count) {
-    return 0;
-}
+int main(void) {
+    char out_path[256];
+    const char *safe_file = "/tmp/kernrag_test_newfile.txt";
+    unlink(safe_file);
 
-// Mock RagDB functions
- RagDB *db_open(RagDB *db, const char *db_path) {
-    // Mock implementation
-    return db;
-}
+    /* 1. Reject path traversal */
+    int rc_traversal = patcher_create_new_file(
+        "<<<NEWFILE: ../evil_outside.txt>>>\nblocked\n<<<END>>>\n",
+        NULL,
+        out_path,
+        sizeof(out_path)
+    );
+    assert(rc_traversal < 0);
 
-int db_close(RagDB *db) {
-    // Mock implementation
-    return 0;
-}
+    /* 2. Create new file via NEWFILE marker and END tag */
+    int rc_create = patcher_create_new_file(
+        "<<<NEWFILE: /tmp/kernrag_test_newfile.txt>>>\nhello kernrag\n<<<END>>>\n",
+        NULL,
+        out_path,
+        sizeof(out_path)
+    );
+    assert(rc_create == 0);
+    assert(strcmp(out_path, safe_file) == 0);
 
-// Mock patcher functions
-int patcher_create_new_file(const char *ai_response,
-                            const char *fallback_filepath,
-                            char *out_filepath,
-                            size_t filepath_size) {
-    snprintf(out_filepath, filepath_size, "/tmp/mock_new_file.cpp");
-    return 0;
-}
+    /* 3. Reject overwriting existing file (-3) */
+    int rc_overwrite = patcher_create_new_file(
+        "<<<NEWFILE: /tmp/kernrag_test_newfile.txt>>>\noverwrite attempt\n<<<END>>>\n",
+        NULL,
+        out_path,
+        sizeof(out_path)
+    );
+    assert(rc_overwrite == -3);
 
-int patcher_undo(PatchBackup *backup) {
-    // Mock implementation
-    return 0;
-}
-
-void patcher_backup_free(PatchBackup *backup) {
-    // Mock implementation
-}
-
-int main() {
-    RagDB db;
-    PatchBackup backup;
-    char new_filepath[512];
-    char log[256];
-
-    // Initialize RagDB
-    if (db_open(&db, "mock_db.sqlite") != 0) {
-        fprintf(stderr, "Failed to open database\n");
-        return 1;
-    }
-
-    // Mock db_search_file to avoid actual database operations
-    mock_db.search_file = mock_db_search_file;
-    RagDB *mocked_db = &mock_db;
-
-    // Test patcher_create_new_file
-    if (patcher_create_new_file("mock_ai_response", "/path/to/fallback.cpp", new_filepath, sizeof(new_filepath)) != 0) {
-        fprintf(stderr, "Failed to create new file\n");
-        return 1;
-    }
-
-    // Test patcher_undo
-    if (patcher_undo(&backup) != 0) {
-        fprintf(stderr, "Failed to undo patch\n");
-        return 1;
-    }
-
-    // Clean up
-    patcher_backup_free(&backup);
-    db_close(&db);
-
-    printf("All tests passed!\n");
+    unlink(safe_file);
+    printf("[PASS] test_patcher: traversal guard, new file creation, and anti-overwrite verified.\n");
     return 0;
 }

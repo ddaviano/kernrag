@@ -19,3 +19,13 @@ clean:
 	rm -rf build
 
 .PHONY: all clean
+
+install: all
+	install -Dm755 build/kernrag $(HOME)/.local/bin/kernrag
+
+test:
+	@mkdir -p build
+	$(CC) $(CFLAGS) -Iinclude tests/test_patcher.c src/patcher.c -o build/test_patcher
+	./build/test_patcher
+
+.PHONY: install test
