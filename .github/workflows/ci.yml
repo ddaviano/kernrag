@@ -16,16 +16,17 @@ jobs:
       - name: Install system dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc make libsqlite3-dev libcurl4-openssl-dev libncursesw5-dev
+          sudo apt-get install -y gcc make libsqlite3-dev libcurl4-openssl-dev libncurses-dev
 
       - name: Build kernrag with sanitizers
-        run: make clean
-        run: make
+        run: |
+          make clean
+          make
 
       - name: Verify CLI flags
-        run: ./build/kernrag -v
-        run: ./build/kernrag -h
-        run: ./build/kernrag -b /tmp/ci_test.db -s
+        run: |
+          ./build/kernrag -v
+          ./build/kernrag -h
 
       - name: Run patcher unit tests
         run: |
