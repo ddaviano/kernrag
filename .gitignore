@@ -2,3 +2,4 @@ build/
 *.o
 kernrag_session_*.md
 .kernrag_backup/
+compile_flags.txt
