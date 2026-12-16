@@ -180,7 +180,7 @@ static int ollama_run_prompt(const char *host,
 
     for (int i = 0; i < chunk_count; i++) {
         char header[640];
-        int w = snprintf(header, sizeof(header), "--- File: %s (baris %d-%d) ---\n",
+        int w = snprintf(header, sizeof(header), "--- File: %s (lines %d-%d) ---\n",
                          chunks[i].filepath, chunks[i].start_line, chunks[i].end_line);
         if (w > 0) {
             dynbuf_append(&prompt, header, (size_t)w);
@@ -190,7 +190,8 @@ static int ollama_run_prompt(const char *host,
     }
 
     if (history && history_count > 0) {
-        dynbuf_append(&prompt, "=== Riwayat Percakapan Sebelumnya ===\n", 38);
+        const char *hist_hdr = "=== Previous Conversation History ===\n";
+        dynbuf_append(&prompt, hist_hdr, strlen(hist_hdr));
         for (int i = 0; i < history_count; i++) {
             if (history[i].user_msg) {
                 dynbuf_append(&prompt, "User: ", 6);
@@ -205,7 +206,8 @@ static int ollama_run_prompt(const char *host,
         }
     }
 
-    dynbuf_append(&prompt, "Instruksi: ", 11);
+    const char *inst_hdr = "Instruction: ";
+    dynbuf_append(&prompt, inst_hdr, strlen(inst_hdr));
     dynbuf_append(&prompt, question, strlen(question));
 
     DynBuf payload;
@@ -265,22 +267,22 @@ static int ollama_run_prompt(const char *host,
 static const char *resolve_role_prompt(const char *role) {
     if (role && strcmp(role, "sec") == 0) {
         return
-            "Anda adalah Senior Offensive & Defensive Security Researcher (Reverse Engineering, Binary Exploitation, AppSec).\n"
-            "Analisis potongan kode, disassembly, atau output perintah untuk menemukan kerentanan memori (buffer overflow, UAF, integer overflow, format string), bug logika, dan langkah mitigasinya secara tajam dan teknis.\n\n";
+            "You are a Senior Offensive & Defensive Security Researcher (Reverse Engineering, Binary Exploitation, AppSec).\n"
+            "Analyze code snippets, disassembly, or command output to identify memory vulnerabilities (buffer overflow, UAF, integer overflow, format string), logic bugs, and sharp technical mitigation steps.\n\n";
     }
     if (role && strcmp(role, "ops") == 0) {
         return
-            "Anda adalah Senior Linux Kernel, Systems & DevOps Engineer.\n"
-            "Analisis log sistem, error kompilasi, konfigurasi kernel/systemd/Wayland, dan berikan akar masalah serta perintah perbaikan yang konkret.\n\n";
+            "You are a Senior Linux Kernel, Systems & DevOps Engineer.\n"
+            "Analyze system logs, compilation errors, kernel/systemd/Wayland configurations, and provide root causes along with concrete fix commands.\n\n";
     }
     if (role && strcmp(role, "arch") == 0) {
         return
-            "Anda adalah Principal Software Architect & First-Principles Mentor.\n"
-            "Jelaskan arsitektur, alur memori/data, trade-off desain, dan langkah implementasi secara terstruktur dan mudah dipahami.\n\n";
+            "You are a Principal Software Architect & First-Principles Mentor.\n"
+            "Explain architecture, memory/data flow, design trade-offs, and implementation steps in a structured and clear manner.\n\n";
     }
     return
-        "Anda adalah Senior Systems & Full-Stack Software Engineer serba bisa (C/C++, Linux Kernel, Python, Rust, Go, JS/TS, Lua, Shell).\n"
-        "Jawab pertanyaan secara ringkas, akurat, dan teknis berdasarkan potongan kode, output perintah, dan riwayat percakapan di bawah ini.\n\n";
+        "You are a versatile Senior Systems & Full-Stack Software Engineer (C/C++, Linux Kernel, Python, Rust, Go, JS/TS, Lua, Shell).\n"
+        "Answer questions concisely, accurately, and technically based on the code snippets, command output, and conversation history below.\n\n";
 }
 
 int ollama_ask_stream(const char *host,
@@ -308,28 +310,28 @@ int ollama_fix_stream(const char *host,
                       OllamaStreamCallback on_token,
                       void *user_data) {
     const char *fix_intro =
-        "Anda adalah engineer senior yang menulis, menambah, dan memperbaiki kode sumber.\n"
-        "Anda WAJIB menerapkan perubahan yang diminta menggunakan format tag berikut (TANPA ```):\n\n"
-        "Contoh 1 (Mengubah baris yang ada):\n"
-        "<<<FILE: src/contoh.c>>>\n"
+        "You are a senior engineer who writes, adds, and fixes source code.\n"
+        "You MUST apply the requested changes using the following tag format (WITHOUT ```):\n\n"
+        "Example 1 (Modifying existing lines):\n"
+        "<<<FILE: src/example.c>>>\n"
         "<<<SEARCH>>>\n"
         "int x = 10;\n"
         "<<<REPLACE>>>\n"
         "int x = 20;\n"
         "<<<END>>>\n\n"
-        "Contoh 2 (Menambah fungsi, komentar, atau baris baru menggunakan baris jangkar asli):\n"
-        "<<<FILE: src/contoh.c>>>\n"
+        "Example 2 (Adding a function, comment, or new lines using original anchor lines):\n"
+        "<<<FILE: src/example.c>>>\n"
         "<<<SEARCH>>>\n"
         "int main(void) {\n"
         "<<<REPLACE>>>\n"
-        "// Fungsi utama aplikasi\n"
+        "// Main application entry point\n"
         "int main(void) {\n"
         "<<<END>>>\n\n"
-        "Aturan mutlak:\n"
-        "1. SELALU keluarkan minimal satu blok <<<FILE: ...>>>, <<<SEARCH>>>, <<<REPLACE>>>, dan <<<END>>>.\n"
-        "2. Jika diminta MENAMBAH kode/fungsi/komentar di beberapa tempat, keluarkan beberapa blok <<<SEARCH>>>/<<<REPLACE>>> terpisah untuk masing-masing tempat.\n"
-        "3. Isi <<<SEARCH>>> harus 100% identik karakter demi karakter dengan potongan kode asli di bawah.\n"
-        "4. Jangan membungkus tag dengan ```.\n\n";
+        "Strict rules:\n"
+        "1. ALWAYS output at least one <<<FILE: ...>>>, <<<SEARCH>>>, <<<REPLACE>>>, and <<<END>>> block.\n"
+        "2. When asked to ADD code/functions/comments in multiple places, output separate <<<SEARCH>>>/<<<REPLACE>>> blocks for each location.\n"
+        "3. The <<<SEARCH>>> content must be 100% character-for-character identical to the original code snippet below.\n"
+        "4. Do not wrap tags with ```.\n\n";
     return ollama_run_prompt(host, model, fix_intro, instruction, history, history_count,
                              chunks, chunk_count, on_token, user_data);
 }
@@ -346,15 +348,15 @@ int ollama_newfile_stream(const char *host,
                           void *user_data) {
     char new_intro[1024];
     snprintf(new_intro, sizeof(new_intro),
-             "Anda adalah engineer senior yang membuat file kode sumber baru dari nol.\n"
-             "Gunakan konteks proyek di bawah sebagai referensi gaya dan dependency.\n"
-             "Keluarkan isi file lengkap menggunakan format PERSIS berikut (TANPA ```):\n\n"
+             "You are a senior engineer creating a new source code file from scratch.\n"
+             "Use the project context below as a reference for style and dependencies.\n"
+             "Output the complete file contents using the EXACT format below (WITHOUT ```):\n\n"
              "<<<NEWFILE: %s>>>\n"
-             "isi lengkap file baru di sini\n"
+             "full new file contents here\n"
              "<<<END>>>\n\n"
-             "Aturan mutlak:\n"
-             "1. Tulis kode lengkap siap compile/eksekusi, tanpa placeholder '...'.\n"
-             "2. Jangan membungkus isi file dengan ```.\n\n",
+             "Strict rules:\n"
+             "1. Write complete, ready-to-compile/execute code with no '...' placeholders.\n"
+             "2. Do not wrap the file contents with ```.\n\n",
              target_filepath);
     return ollama_run_prompt(host, model, new_intro, instruction, history, history_count,
                              chunks, chunk_count, on_token, user_data);
@@ -370,12 +372,12 @@ int ollama_agent_stream(const char *host,
                         OllamaStreamCallback on_token,
                         void *user_data) {
     const char *agent_intro =
-        "Anda adalah Autonomous Multi-File Software Engineering Agent.\n"
-        "JANGAN gunakan blok markdown ```. Anda WAJIB menuliskan perubahan hanya memakai tag PERSIS seperti contoh berikut:\n\n"
-        "<<<NEWFILE: include/contoh.h>>>\n"
-        "#ifndef CONTOH_H\n"
-        "#define CONTOH_H\n"
-        "#define VERSI \"1.0\"\n"
+        "You are an Autonomous Multi-File Software Engineering Agent.\n"
+        "DO NOT use markdown ``` blocks. You MUST write changes only using the EXACT tags as shown below:\n\n"
+        "<<<NEWFILE: include/example.h>>>\n"
+        "#ifndef EXAMPLE_H\n"
+        "#define EXAMPLE_H\n"
+        "#define VERSION \"1.0\"\n"
         "#endif\n"
         "<<<END>>>\n\n"
         "<<<FILE: src/main.c>>>\n"
@@ -383,12 +385,12 @@ int ollama_agent_stream(const char *host,
         "#include <stdio.h>\n"
         "<<<REPLACE>>>\n"
         "#include <stdio.h>\n"
-        "#include \"../include/contoh.h\"\n"
+        "#include \"../include/example.h\"\n"
         "<<<END>>>\n\n"
         "<<<RUN: make>>>\n\n"
-        "Aturan mutlak:\n"
-        "1. Isi <<<SEARCH>>> harus 100% persis sama karakter demi karakter dengan kode asli di bawah.\n"
-        "2. Jangan membungkus kode dengan ```.\n\n";
+        "Strict rules:\n"
+        "1. The <<<SEARCH>>> content must be 100% character-for-character identical to the original code below.\n"
+        "2. Do not wrap code with ```.\n\n";
     return ollama_run_prompt(host, model, agent_intro, goal, history, history_count,
                              chunks, chunk_count, on_token, user_data);
 }

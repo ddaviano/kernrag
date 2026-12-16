@@ -42,8 +42,7 @@ static int ensure_parent_dirs(const char *filepath) {
     return 0;
 }
 
-static int apply_single_patch(const char *filepath,
-                              const char *search_block,
+static int apply_single_patch(const char *filepath, const char *search_block,
                               const char *replace_block,
                               PatchBackup *backup_once) {
     if (!filepath || !*filepath || has_parent_traversal(filepath)) {
@@ -114,7 +113,8 @@ static int apply_single_patch(const char *filepath,
     }
 
     if (backup_once && !backup_once->valid) {
-        snprintf(backup_once->filepath, sizeof(backup_once->filepath), "%s", filepath);
+        snprintf(backup_once->filepath, sizeof(backup_once->filepath), "%s",
+                 filepath);
         backup_once->original_content = content;
         backup_once->original_len = nread;
         backup_once->valid = 1;
@@ -125,7 +125,8 @@ static int apply_single_patch(const char *filepath,
     return 0;
 }
 
-static PatchBackup *tx_get_or_add_slot(PatchTransaction *tx, const char *filepath) {
+static PatchBackup *tx_get_or_add_slot(PatchTransaction *tx,
+                                       const char *filepath) {
     if (!tx || !filepath) {
         return NULL;
     }
@@ -223,7 +224,9 @@ int patcher_apply_transaction(const char *ai_response,
             const char *f_end = strstr(f_start, ">>>");
             if (f_end && f_end < cursor) {
                 size_t flen = (size_t)(f_end - f_start);
-                while (flen > 0 && (f_start[flen - 1] == ' ' || f_start[flen - 1] == '"' || f_start[flen - 1] == '`')) {
+                while (flen > 0 &&
+                       (f_start[flen - 1] == ' ' || f_start[flen - 1] == '"' ||
+                        f_start[flen - 1] == '`')) {
                     flen--;
                 }
                 if (flen > 0 && flen < sizeof(current_file)) {
@@ -332,12 +335,9 @@ int patcher_apply_transaction(const char *ai_response,
     return 0;
 }
 
-int patcher_apply_all(const char *ai_response,
-                      const char *fallback_filepath,
-                      PatchBackup *out_backup,
-                      char *out_filepath,
-                      size_t filepath_size,
-                      int *out_applied_count) {
+int patcher_apply_all(const char *ai_response, const char *fallback_filepath,
+                      PatchBackup *out_backup, char *out_filepath,
+                      size_t filepath_size, int *out_applied_count) {
     if (!ai_response || !out_applied_count) {
         return -1;
     }
@@ -380,7 +380,9 @@ int patcher_apply_all(const char *ai_response,
             const char *f_end = strstr(f_start, ">>>");
             if (f_end && f_end < cursor) {
                 size_t flen = (size_t)(f_end - f_start);
-                while (flen > 0 && (f_start[flen - 1] == ' ' || f_start[flen - 1] == '"' || f_start[flen - 1] == '`')) {
+                while (flen > 0 &&
+                       (f_start[flen - 1] == ' ' || f_start[flen - 1] == '"' ||
+                        f_start[flen - 1] == '`')) {
                     flen--;
                 }
                 if (flen > 0 && flen < sizeof(current_file)) {
@@ -430,9 +432,11 @@ int patcher_apply_all(const char *ai_response,
 
         found_any_block = 1;
         if (slen > 0 && current_file[0]) {
-            if (apply_single_patch(current_file, s_buf, r_buf, &temp_backup) == 0) {
+            if (apply_single_patch(current_file, s_buf, r_buf, &temp_backup) ==
+                0) {
                 (*out_applied_count)++;
-                if (out_filepath && filepath_size > 0 && out_filepath[0] == '\0') {
+                if (out_filepath && filepath_size > 0 &&
+                    out_filepath[0] == '\0') {
                     snprintf(out_filepath, filepath_size, "%s", current_file);
                 }
             }
@@ -463,8 +467,7 @@ int patcher_apply_all(const char *ai_response,
 }
 
 int patcher_create_new_file(const char *ai_response,
-                            const char *fallback_filepath,
-                            char *out_filepath,
+                            const char *fallback_filepath, char *out_filepath,
                             size_t filepath_size) {
     if (!ai_response) {
         return -1;
@@ -485,7 +488,8 @@ int patcher_create_new_file(const char *ai_response,
         const char *end_hdr = strstr(p, ">>>");
         if (end_hdr) {
             size_t flen = (size_t)(end_hdr - p);
-            while (flen > 0 && (p[flen - 1] == ' ' || p[flen - 1] == '"' || p[flen - 1] == '`')) {
+            while (flen > 0 && (p[flen - 1] == ' ' || p[flen - 1] == '"' ||
+                                p[flen - 1] == '`')) {
                 flen--;
             }
             if (flen > 0 && flen < sizeof(target)) {
@@ -544,7 +548,8 @@ int patcher_create_new_file(const char *ai_response,
     }
     fclose(fp);
 
-    if (written != content_len || (content_len > 0 && body[content_len - 1] != '\n' && !added_nl)) {
+    if (written != content_len ||
+        (content_len > 0 && body[content_len - 1] != '\n' && !added_nl)) {
         return -1;
     }
 
@@ -555,7 +560,8 @@ int patcher_create_new_file(const char *ai_response,
 }
 
 int patcher_undo(PatchBackup *backup) {
-    if (!backup || !backup->valid || !backup->original_content || !backup->filepath[0]) {
+    if (!backup || !backup->valid || !backup->original_content ||
+        !backup->filepath[0]) {
         return -1;
     }
 
@@ -563,7 +569,8 @@ int patcher_undo(PatchBackup *backup) {
     if (!out) {
         return -1;
     }
-    size_t nwritten = fwrite(backup->original_content, 1, backup->original_len, out);
+    size_t nwritten =
+        fwrite(backup->original_content, 1, backup->original_len, out);
     fclose(out);
 
     if (nwritten != backup->original_len) {

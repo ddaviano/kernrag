@@ -16,15 +16,15 @@
 void print_stats(const char *db_path);
 
 static void print_usage(const char *prog) {
-    printf("Penggunaan: %s [opsi] [direktori]\n", prog);
-    printf("Opsi:\n");
-    printf("  -d, --dir <path>    Direktori kode target (default: .)\n");
-    printf("  -m, --model <nama>  Model Ollama (default: qwen2.5-coder:7b)\n");
-    printf("  -b, --db <path>     Path file SQLite (default: ~/.cache/kernrag/kernrag.db)\n");
-    printf("  -r, --reindex       Paksa indeks ulang direktori saat mulai\n");
-    printf("  -s, --stats         Tampilkan statistik database lalu keluar\n");
-    printf("  -v, --version       Tampilkan versi kernrag lalu keluar\n");
-    printf("  -h, --help          Tampilkan bantuan ini\n");
+    printf("Usage: %s [options] [directory]\n", prog);
+    printf("Options:\n");
+    printf("  -d, --dir <path>    Target code directory (default: .)\n");
+    printf("  -m, --model <name>  Ollama model (default: qwen2.5-coder:7b)\n");
+    printf("  -b, --db <path>     SQLite database path (default: ~/.cache/kernrag/kernrag.db)\n");
+    printf("  -r, --reindex       Force reindex directory on startup\n");
+    printf("  -s, --stats         Show database statistics and exit\n");
+    printf("  -v, --version       Show kernrag version and exit\n");
+    printf("  -h, --help          Show this help message\n");
 }
 
 static void resolve_default_db_path(char *out, size_t cap) {
@@ -105,7 +105,7 @@ int main(int argc, char **argv) {
 
     RagDB db;
     if (db_open(&db, db_path) != 0) {
-        fprintf(stderr, "Gagal membuka database SQLite: %s\n", db_path);
+        fprintf(stderr, "Failed to open SQLite database: %s\n", db_path);
         return 1;
     }
 

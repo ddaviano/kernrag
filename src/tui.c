@@ -351,7 +351,7 @@ static void render_ui(TuiState *st, const char *input_buf, const char *status_ms
     getmaxyx(stdscr, rows, cols);
     if (rows < 10 || cols < 40) {
         clear();
-        mvprintw(0, 0, "Perbesar ukuran jendela terminal...");
+        mvprintw(0, 0, "Please enlarge the terminal window...");
         refresh();
         return;
     }
@@ -390,7 +390,7 @@ static void render_ui(TuiState *st, const char *input_buf, const char *status_ms
     box(st->ctx_win, 0, 0);
     if (st->chunk_count > 0) {
         CodeChunk *cur = &st->chunks[st->selected_chunk];
-        mvwprintw(st->ctx_win, 0, 2, " Konteks [%d/%d]: %s:%d-%d ",
+        mvwprintw(st->ctx_win, 0, 2, " Context [%d/%d]: %s:%d-%d ",
                   st->selected_chunk + 1, st->chunk_count,
                   cur->filepath, cur->start_line, cur->end_line);
         wattroff(st->ctx_win, COLOR_PAIR(2));
@@ -398,9 +398,9 @@ static void render_ui(TuiState *st, const char *input_buf, const char *status_ms
         draw_text_panel(st->ctx_win, numbered, &st->ctx_scroll, 0, 1);
         free(numbered);
     } else {
-        mvwprintw(st->ctx_win, 0, 2, " Konteks Kode (0 chunk) ");
+        mvwprintw(st->ctx_win, 0, 2, " Code Context (0 chunks) ");
         wattroff(st->ctx_win, COLOR_PAIR(2));
-        mvwprintw(st->ctx_win, 2, 2, "/agent <tugas> | /new <file> <desc> | /add | /fix");
+        mvwprintw(st->ctx_win, 2, 2, "/agent <task> | /new <file> <desc> | /add | /fix");
         mvwprintw(st->ctx_win, 3, 2, "/diff | /commit | /fetch <url> | /export | /run");
     }
 
@@ -430,7 +430,7 @@ static int tui_stream_token_cb(const char *token, void *user_data) {
         chat_append(&st->last_ai_reply, token);
     }
     st->chat_scroll = 0;
-    render_ui(st, "", "[Streaming...] Tekan Esc untuk batal");
+    render_ui(st, "", "[Streaming...] Press Esc to cancel");
 
     nodelay(stdscr, TRUE);
     int ch = getch();
@@ -454,13 +454,13 @@ static void run_index(TuiState *st, RagDB *db, const char *dir) {
     const char *target = (dir && *dir) ? dir : st->repo_dir;
 
     if (db_clear(db) != 0) {
-        chat_append(&st->log, "[Error] Gagal membersihkan database.\n\n");
+        chat_append(&st->log, "[Error] Failed to clear database.\n\n");
         return;
     }
     sqlite3_exec(db->conn, "BEGIN TRANSACTION;", NULL, NULL, NULL);
     if (chunker_scan_dir(target, db_insert_callback, db) != 0) {
         sqlite3_exec(db->conn, "ROLLBACK;", NULL, NULL, NULL);
-        chat_append(&st->log, "[Error] Gagal memindai direktori.\n\n");
+        chat_append(&st->log, "[Error] Failed to scan directory.\n\n");
         return;
     }
     sqlite3_exec(db->conn, "COMMIT;", NULL, NULL, NULL);
@@ -471,14 +471,14 @@ static void run_index(TuiState *st, RagDB *db, const char *dir) {
     st->total_indexed = db->inserted_count;
 
     char msg[512];
-    snprintf(msg, sizeof(msg), "[Sistem] Berhasil mengindeks %d chunk dari '%s'.\n\n",
+    snprintf(msg, sizeof(msg), "[System] Successfully indexed %d chunks from '%s'.\n\n",
              st->total_indexed, st->repo_dir);
     chat_append(&st->log, msg);
 }
 
 static void open_in_neovim(TuiState *st, RagDB *db) {
     if (st->chunk_count <= 0) {
-        chat_append(&st->log, "[Editor] Belum ada file aktif di panel konteks.\n\n");
+        chat_append(&st->log, "[Editor] No active file in the context panel yet.\n\n");
         return;
     }
     CodeChunk *cur = &st->chunks[st->selected_chunk];
@@ -514,14 +514,14 @@ static void handle_export_command(TuiState *st, const char *arg) {
 
     FILE *fp = fopen(filename, "w");
     if (!fp) {
-        chat_append(&st->log, "[Export Gagal] Tidak dapat membuat file sesi.\n\n");
+        chat_append(&st->log, "[Export Failed] Unable to create session file.\n\n");
         return;
     }
     fprintf(fp, "# KernRAG Session Log\n\n```\n%s\n```\n", st->log.text ? st->log.text : "");
     fclose(fp);
 
     char msg[512];
-    snprintf(msg, sizeof(msg), "[Export] Log sesi tersimpan ke '%s'.\n\n", filename);
+    snprintf(msg, sizeof(msg), "[Export] Session log saved to '%s'.\n\n", filename);
     chat_append(&st->log, msg);
 }
 
@@ -530,11 +530,11 @@ static void handle_fetch_command(TuiState *st, const char *url) {
         url++;
     }
     if (!*url) {
-        chat_append(&st->log, "[Fetch] Format: /fetch https://contoh.com/docs\n\n");
+        chat_append(&st->log, "[Fetch] Usage: /fetch https://example.com/docs\n\n");
         return;
     }
 
-    render_ui(st, "", "Mengunduh konten halaman web...");
+    render_ui(st, "", "Fetching web page content...");
     char *web_text = malloc(16384);
     if (!web_text) {
         return;
@@ -543,15 +543,15 @@ static void handle_fetch_command(TuiState *st, const char *url) {
     if (web_fetch_text(url, web_text, 16384) == 0) {
         char info[512];
         snprintf(info, sizeof(info),
-                 "[Fetch] Berhasil mengambil %zu karakter dari '%s' dan menyimpannya ke memori chat.\n\n",
+                 "[Fetch] Successfully fetched %zu characters from '%s' and saved to chat memory.\n\n",
                  strlen(web_text), url);
         chat_append(&st->log, info);
 
         char user_rec[640];
-        snprintf(user_rec, sizeof(user_rec), "Referensi dokumentasi dari URL: %s", url);
+        snprintf(user_rec, sizeof(user_rec), "Documentation reference from URL: %s", url);
         history_push(st, user_rec, web_text);
     } else {
-        chat_append(&st->log, "[Fetch Gagal] Tidak dapat mengambil konten URL tersebut.\n\n");
+        chat_append(&st->log, "[Fetch Failed] Unable to fetch content from that URL.\n\n");
     }
     free(web_text);
 }
@@ -560,7 +560,7 @@ static void handle_commit_command(TuiState *st) {
     char diff_buf[8192];
     git_get_diff(diff_buf, sizeof(diff_buf));
     if (diff_buf[0] == '\0') {
-        chat_append(&st->log, "[Git] Tidak ada perubahan file untuk di-commit.\n\n");
+        chat_append(&st->log, "[Git] No file changes to commit.\n\n");
         return;
     }
 
@@ -569,12 +569,12 @@ static void handle_commit_command(TuiState *st) {
     st->abort_stream = 0;
 
     chat_append(&st->log, "AI   > ");
-    render_ui(st, "", "Membuat pesan commit dari git diff...");
+    render_ui(st, "", "Generating commit message from git diff...");
 
     const char *prompt =
-        "Berdasarkan riwayat git diff sebelumnya, buat 1 baris pesan commit konvensional "
-        "(contoh: feat: tambah modul web fetcher) tanpa penjelasan tambahan dan tanpa tanda kutip.";
-    history_push(st, "Output git diff saat ini:", diff_buf);
+        "Based on the git diff above, write a 1-line conventional commit message "
+        "(example: feat: add web fetcher module) without extra explanation or quotes.";
+    history_push(st, "Current git diff output:", diff_buf);
 
     ollama_ask_stream("http://localhost:11434", st->model, "dev", prompt,
                       st->history, st->history_count,
@@ -584,23 +584,23 @@ static void handle_commit_command(TuiState *st) {
 
     char confirm[640];
     snprintf(confirm, sizeof(confirm),
-             "[Git Commit] Eksekusi commit dengan pesan di atas? Tekan [y] untuk commit, [n] untuk batal");
+             "[Git Commit] Execute commit with the message above? Press [y] to commit, [n] to cancel");
     render_ui(st, "", confirm);
 
     int ans = getch();
     if (ans == 'y' || ans == 'Y') {
         char git_log[2048];
         if (git_commit_all(st->last_ai_reply.text, git_log, sizeof(git_log)) == 0) {
-            chat_append(&st->log, "[Git] Commit berhasil:\n");
+            chat_append(&st->log, "[Git] Commit succeeded:\n");
             chat_append(&st->log, git_log);
             chat_append(&st->log, "\n");
         } else {
-            chat_append(&st->log, "[Git Gagal]\n");
+            chat_append(&st->log, "[Git Failed]\n");
             chat_append(&st->log, git_log);
             chat_append(&st->log, "\n");
         }
     } else {
-        chat_append(&st->log, "[Git] Commit dibatalkan.\n\n");
+        chat_append(&st->log, "[Git] Commit cancelled.\n\n");
     }
 }
 
@@ -620,7 +620,7 @@ static void handle_agent_command(TuiState *st, RagDB *db, const char *goal) {
     st->abort_stream = 0;
 
     chat_append(&st->log, "AI   > ");
-    render_ui(st, "", "Agent menyusun rencana & eksekusi multi-file...");
+    render_ui(st, "", "Agent is planning & executing multi-file changes...");
 
     int rc = ollama_agent_stream("http://localhost:11434", st->model, goal,
                                  st->history, st->history_count,
@@ -628,15 +628,15 @@ static void handle_agent_command(TuiState *st, RagDB *db, const char *goal) {
     st->capture_reply = 0;
 
     if (st->abort_stream || rc != 0) {
-        chat_append(&st->log, "\n[Agent] Dihentikan.\n\n");
+        chat_append(&st->log, "\n[Agent] Stopped.\n\n");
         return;
     }
     chat_append(&st->log, "\n\n");
 
-    render_ui(st, "", "[Agent] Terapkan seluruh aksi (file baru, patch, perintah) di atas? [y/N]");
+    render_ui(st, "", "[Agent] Apply all actions (new files, patches, commands) above? [y/N]");
     int ans = getch();
     if (ans != 'y' && ans != 'Y') {
-        chat_append(&st->log, "[Agent] Eksekusi dibatalkan.\n\n");
+        chat_append(&st->log, "[Agent] Execution cancelled.\n\n");
         return;
     }
 
@@ -646,7 +646,7 @@ static void handle_agent_command(TuiState *st, RagDB *db, const char *goal) {
         char created[512] = {0};
         if (patcher_create_new_file(nf_cursor, NULL, created, sizeof(created)) == 0) {
             char msg[640];
-            snprintf(msg, sizeof(msg), "[Agent] File baru dibuat: %s\n", created);
+            snprintf(msg, sizeof(msg), "[Agent] Created new file: %s\n", created);
             chat_append(&st->log, msg);
             actions++;
         }
@@ -657,7 +657,7 @@ static void handle_agent_command(TuiState *st, RagDB *db, const char *goal) {
         int count = 0;
         if (patcher_apply_transaction(st->last_ai_reply.text, NULL, &st->tx, &count) == 0) {
             char msg[640];
-            snprintf(msg, sizeof(msg), "[Agent] Menerapkan %d blok patch kode.\n", count);
+            snprintf(msg, sizeof(msg), "[Agent] Applied %d code patch blocks.\n", count);
             chat_append(&st->log, msg);
             actions += count;
         }
@@ -684,7 +684,7 @@ static void handle_agent_command(TuiState *st, RagDB *db, const char *goal) {
                 actions++;
 
                 if (crc != 0) {
-                    chat_append(&st->log, "[Agent Self-Heal] Memperbaiki error otomatis...\n\n");
+                    chat_append(&st->log, "[Agent Self-Heal] Automatically fixing error...\n\n");
                     run_index(st, db, st->repo_dir);
                     reset_context_chunks(st);
                     db_search(db, out_log, 6, &st->chunks, &st->chunk_count);
@@ -694,8 +694,8 @@ static void handle_agent_command(TuiState *st, RagDB *db, const char *goal) {
 
                     char heal_prompt[4800];
                     snprintf(heal_prompt, sizeof(heal_prompt),
-                             "Perintah '%s' gagal dengan error berikut:\n%s\n"
-                             "Perbaiki error tersebut pada file terkait.", cmd, out_log);
+                             "Command '%s' failed with the following error:\n%s\n"
+                             "Fix the error in the relevant file(s).", cmd, out_log);
 
                     chat_clear_buf(&st->last_ai_reply);
                     st->capture_reply = 1;
@@ -726,7 +726,7 @@ static void handle_agent_command(TuiState *st, RagDB *db, const char *goal) {
         run_index(st, db, st->repo_dir);
         history_push(st, goal, st->last_ai_reply.text);
     } else {
-        chat_append(&st->log, "[Agent] Tidak ada blok aksi valid yang dieksekusi.\n\n");
+        chat_append(&st->log, "[Agent] No valid action blocks were executed.\n\n");
     }
 }
 
@@ -736,7 +736,7 @@ static void handle_newfile_command(TuiState *st, RagDB *db, const char *arg) {
     }
     const char *space = strchr(arg, ' ');
     if (!space) {
-        chat_append(&st->log, "[Sistem] Format: /new <path/file.ext> <deskripsi isi file>\n\n");
+        chat_append(&st->log, "[System] Usage: /new <path/file.ext> <file description>\n\n");
         return;
     }
 
@@ -753,7 +753,7 @@ static void handle_newfile_command(TuiState *st, RagDB *db, const char *arg) {
         instruction++;
     }
     if (!*instruction) {
-        chat_append(&st->log, "[Sistem] Sertakan deskripsi file setelah path.\n\n");
+        chat_append(&st->log, "[System] Include a file description after the path.\n\n");
         return;
     }
 
@@ -770,7 +770,7 @@ static void handle_newfile_command(TuiState *st, RagDB *db, const char *arg) {
     st->abort_stream = 0;
 
     chat_append(&st->log, "AI   > ");
-    render_ui(st, "", "Membuat file baru...");
+    render_ui(st, "", "Creating new file...");
 
     int rc = ollama_newfile_stream("http://localhost:11434", st->model, target_path, instruction,
                                    st->history, st->history_count,
@@ -778,14 +778,14 @@ static void handle_newfile_command(TuiState *st, RagDB *db, const char *arg) {
     st->capture_reply = 0;
 
     if (st->abort_stream || rc != 0) {
-        chat_append(&st->log, "\n[New] Dibatalkan atau gagal.\n\n");
+        chat_append(&st->log, "\n[New] Cancelled or failed.\n\n");
         return;
     }
     chat_append(&st->log, "\n\n");
 
     char confirm_status[640];
     snprintf(confirm_status, sizeof(confirm_status),
-             "[Konfirmasi] Simpan file baru '%s'? Tekan [y] untuk simpan, [n] untuk batal",
+             "[Confirm] Save new file '%s'? Press [y] to save, [n] to cancel",
              target_path);
     render_ui(st, "", confirm_status);
 
@@ -796,17 +796,17 @@ static void handle_newfile_command(TuiState *st, RagDB *db, const char *arg) {
                                     created_path, sizeof(created_path)) == 0) {
             char ok_msg[640];
             snprintf(ok_msg, sizeof(ok_msg),
-                     "[New] File baru '%s' berhasil dibuat dan diindeks.\n\n", created_path);
+                     "[New] New file '%s' created and indexed.\n\n", created_path);
             chat_append(&st->log, ok_msg);
             run_index(st, db, st->repo_dir);
             reset_context_chunks(st);
             db_search_file(db, created_path, 10, &st->chunks, &st->chunk_count);
             history_push(st, instruction, st->last_ai_reply.text);
         } else {
-            chat_append(&st->log, "[New Gagal] Format blok file dari AI tidak valid atau gagal ditulis.\n\n");
+            chat_append(&st->log, "[New Failed] Invalid file block from AI or failed to write.\n\n");
         }
     } else {
-        chat_append(&st->log, "[New] Pembuatan file dibatalkan.\n\n");
+        chat_append(&st->log, "[New] File creation cancelled.\n\n");
     }
 }
 
@@ -827,7 +827,7 @@ static void handle_fix_command(TuiState *st, RagDB *db, const char *instruction)
     st->abort_stream = 0;
 
     chat_append(&st->log, "AI   > ");
-    render_ui(st, "", "Menyusun perubahan kode...");
+    render_ui(st, "", "Generating code changes...");
 
     int rc = ollama_fix_stream("http://localhost:11434", st->model, instruction,
                                st->history, st->history_count,
@@ -835,22 +835,22 @@ static void handle_fix_command(TuiState *st, RagDB *db, const char *instruction)
     st->capture_reply = 0;
 
     if (st->abort_stream || rc != 0) {
-        chat_append(&st->log, "\n[Edit] Dibatalkan atau gagal.\n\n");
+        chat_append(&st->log, "\n[Edit] Cancelled or failed.\n\n");
         return;
     }
     chat_append(&st->log, "\n\n");
 
     if (!strstr(st->last_ai_reply.text, "<<<SEARCH>>>") ||
         !strstr(st->last_ai_reply.text, "<<<REPLACE>>>")) {
-        chat_append(&st->log, "[Patch] AI tidak menghasilkan blok <<<SEARCH>>>/<<<REPLACE>>>.\n\n");
+        chat_append(&st->log, "[Patch] AI did not produce <<<SEARCH>>>/<<<REPLACE>>> blocks.\n\n");
         return;
     }
 
     const char *active_file = (st->chunk_count > 0) ? st->chunks[st->selected_chunk].filepath : NULL;
     char confirm_status[640];
     snprintf(confirm_status, sizeof(confirm_status),
-             "[Konfirmasi] Terapkan patch ke '%s'? Tekan [y] untuk simpan, [n] untuk batal",
-             active_file ? active_file : "file target");
+             "[Confirm] Apply patch to '%s'? Press [y] to save, [n] to cancel",
+             active_file ? active_file : "target file");
     render_ui(st, "", confirm_status);
 
     int ans = getch();
@@ -866,33 +866,33 @@ static void handle_fix_command(TuiState *st, RagDB *db, const char *instruction)
             }
             char ok_msg[640];
             snprintf(ok_msg, sizeof(ok_msg),
-                     "[Patch] Berhasil menerapkan %d blok perubahan lintas %zu file (gunakan /undo untuk revert atomik).\n\n",
+                     "[Patch] Applied %d change blocks across %zu file(s) (use /undo for atomic revert).\n\n",
                      applied_count, st->tx.count);
             chat_append(&st->log, ok_msg);
             run_index(st, db, st->repo_dir);
             reset_context_chunks(st);
             db_search_file(db, patched_file, 10, &st->chunks, &st->chunk_count);
 
-            render_ui(st, "", "Menjalankan 'make' untuk verifikasi kompilasi...");
+            render_ui(st, "", "Running 'make' to verify compilation...");
             char build_log[4096];
             int build_rc = patcher_run_build(build_log, sizeof(build_log));
             if (build_rc == 0) {
-                chat_append(&st->log, "[Build] Kompilasi 'make' berhasil bersih (0 error).\n\n");
+                chat_append(&st->log, "[Build] 'make' succeeded cleanly (0 errors).\n\n");
                 history_push(st, instruction, st->last_ai_reply.text);
             } else {
-                chat_append(&st->log, "[Build Gagal] Error kompilasi terdeteksi:\n");
+                chat_append(&st->log, "[Build Failed] Compilation errors detected:\n");
                 chat_append(&st->log, build_log);
-                chat_append(&st->log, "\n[Self-Heal] Mengirim error kompilasi ke AI...\n\n");
+                chat_append(&st->log, "\n[Self-Heal] Sending compilation errors to AI...\n\n");
 
                 char heal_prompt[4600];
                 snprintf(heal_prompt, sizeof(heal_prompt),
-                         "Perubahan sebelumnya menyebabkan error kompilasi berikut:\n%s\n"
-                         "Perbaiki error kompilasi tersebut pada file target.", build_log);
+                         "The previous changes caused the following compilation errors:\n%s\n"
+                         "Fix these compilation errors in the target file.", build_log);
 
                 chat_clear_buf(&st->last_ai_reply);
                 st->capture_reply = 1;
                 chat_append(&st->log, "AI   > ");
-                render_ui(st, "", "Self-healing error kompilasi...");
+                render_ui(st, "", "Self-healing compilation errors...");
                 ollama_fix_stream("http://localhost:11434", st->model, heal_prompt,
                                   st->history, st->history_count,
                                   st->chunks, st->chunk_count, tui_stream_token_cb, st);
@@ -902,19 +902,19 @@ static void handle_fix_command(TuiState *st, RagDB *db, const char *instruction)
                 int heal_count = 0;
                 if (patcher_apply_all(st->last_ai_reply.text, patched_file,
                                       NULL, patched_file, sizeof(patched_file), &heal_count) == 0) {
-                    chat_append(&st->log, "[Self-Heal] Patch perbaikan diterapkan.\n\n");
+                    chat_append(&st->log, "[Self-Heal] Fix patch applied.\n\n");
                     run_index(st, db, st->repo_dir);
                     reset_context_chunks(st);
                     db_search_file(db, patched_file, 10, &st->chunks, &st->chunk_count);
                 }
             }
         } else if (apply_rc == -2) {
-            chat_append(&st->log, "[Patch Gagal] Blok SEARCH tidak cocok persis dengan isi file di disk.\n\n");
+            chat_append(&st->log, "[Patch Failed] SEARCH block does not match file contents on disk.\n\n");
         } else {
-            chat_append(&st->log, "[Patch Gagal] Tidak dapat membaca blok patch.\n\n");
+            chat_append(&st->log, "[Patch Failed] Unable to parse patch block.\n\n");
         }
     } else {
-        chat_append(&st->log, "[Patch] Perubahan dibatalkan.\n\n");
+        chat_append(&st->log, "[Patch] Changes cancelled.\n\n");
     }
 }
 
@@ -958,14 +958,14 @@ int tui_run(RagDB *db, const char *initial_dir, const char *default_model, int f
         st.total_indexed = existing;
         char msg[512];
         snprintf(msg, sizeof(msg),
-                 "[Sistem] KernRAG v2.0 siap (%d chunk | Role: %s). Ketik /agent, /new, /diff, /commit, /fetch, atau /export.\n\n",
+                 "[System] KernRAG v2.0 ready (%d chunks | Role: %s). Type /agent, /new, /diff, /commit, /fetch, or /export.\n\n",
                  st.total_indexed, st.role);
         chat_append(&st.log, msg);
     }
 
     char input[512] = {0};
     size_t input_len = 0;
-    const char *default_status = "[Enter] Kirim | [Tab] Chunk | [Ctrl+E] Neovim | [Up/Down] Histori | [/agent] Otonom";
+    const char *default_status = "[Enter] Send | [Tab] Chunk | [Ctrl+E] Neovim | [Up/Down] History | [/agent] Autonomous";
 
     while (1) {
         render_ui(&st, input, default_status);
@@ -1055,9 +1055,9 @@ int tui_run(RagDB *db, const char *initial_dir, const char *default_model, int f
                     chat_append(&st.log, "[Git Diff]\n");
                     chat_append(&st.log, diff_buf);
                     chat_append(&st.log, "\n");
-                    history_push(&st, "Tampilkan git diff", diff_buf);
+                    history_push(&st, "Show git diff", diff_buf);
                 } else {
-                    chat_append(&st.log, "[Git Diff] Working tree bersih.\n\n");
+                    chat_append(&st.log, "[Git Diff] Working tree is clean.\n\n");
                 }
             } else if (strcmp(input, "/commit") == 0) {
                 handle_commit_command(&st);
@@ -1079,7 +1079,7 @@ int tui_run(RagDB *db, const char *initial_dir, const char *default_model, int f
                 }
                 if (file_count > 0 && patcher_rollback_transaction(&st.tx) == 0) {
                     char msg[640];
-                    snprintf(msg, sizeof(msg), "[Undo] %zu file dikembalikan secara atomik ke kondisi sebelum patch.\n\n",
+                    snprintf(msg, sizeof(msg), "[Undo] Atomically restored %zu file(s) to pre-patch state.\n\n",
                              file_count);
                     chat_append(&st.log, msg);
                     run_index(&st, db, st.repo_dir);
@@ -1088,14 +1088,14 @@ int tui_run(RagDB *db, const char *initial_dir, const char *default_model, int f
                         db_search_file(db, restored_path, 10, &st.chunks, &st.chunk_count);
                     }
                 } else {
-                    chat_append(&st.log, "[Undo] Tidak ada transaksi patch sebelumnya yang bisa dikembalikan.\n\n");
+                    chat_append(&st.log, "[Undo] No previous patch transaction available to revert.\n\n");
                 }
             } else if (strcmp(input, "/files") == 0) {
                 char files_buf[4096];
                 int count = db_list_files(db, files_buf, sizeof(files_buf));
                 if (count >= 0) {
                     char header[128];
-                    snprintf(header, sizeof(header), "[Files] Total %d file terindeks:\n", count);
+                    snprintf(header, sizeof(header), "[Files] Total %d indexed files:\n", count);
                     chat_append(&st.log, header);
                     chat_append(&st.log, files_buf);
                     chat_append(&st.log, "\n");
@@ -1107,10 +1107,10 @@ int tui_run(RagDB *db, const char *initial_dir, const char *default_model, int f
                     strcmp(r, "ops") == 0 || strcmp(r, "arch") == 0) {
                     snprintf(st.role, sizeof(st.role), "%s", r);
                     char info[256];
-                    snprintf(info, sizeof(info), "[Sistem] Persona aktif diubah ke: %s\n\n", st.role);
+                    snprintf(info, sizeof(info), "[System] Active persona changed to: %s\n\n", st.role);
                     chat_append(&st.log, info);
                 } else {
-                    chat_append(&st.log, "[Sistem] Pilihan role: dev, sec, ops, arch\n\n");
+                    chat_append(&st.log, "[System] Available roles: dev, sec, ops, arch\n\n");
                 }
             } else if (strncmp(input, "/run ", 5) == 0) {
                 const char *cmd = input + 5;
@@ -1119,7 +1119,7 @@ int tui_run(RagDB *db, const char *initial_dir, const char *default_model, int f
                     char hdr[640];
                     snprintf(hdr, sizeof(hdr), "Run  > $ %s\n", cmd);
                     chat_append(&st.log, hdr);
-                    render_ui(&st, "", "Menjalankan perintah shell...");
+                    render_ui(&st, "", "Running shell command...");
 
                     char out_log[4096];
                     int exit_code = patcher_run_cmd(cmd, out_log, sizeof(out_log));
@@ -1130,7 +1130,7 @@ int tui_run(RagDB *db, const char *initial_dir, const char *default_model, int f
                     chat_append(&st.log, foot);
 
                     char user_rec[640];
-                    snprintf(user_rec, sizeof(user_rec), "Jalankan perintah: %s", cmd);
+                    snprintf(user_rec, sizeof(user_rec), "Run command: %s", cmd);
                     history_push(&st, user_rec, out_log);
                 }
             } else if (strncmp(input, "/new ", 5) == 0) {
@@ -1138,7 +1138,7 @@ int tui_run(RagDB *db, const char *initial_dir, const char *default_model, int f
             } else if (strcmp(input, "/stats") == 0) {
                 char info[512];
                 snprintf(info, sizeof(info),
-                         "[Stats] Direktori: %s | Role: %s | Chunk: %d | Memori: %d/%d | Model: %s\n\n",
+                         "[Stats] Directory: %s | Role: %s | Chunks: %d | Memory: %d/%d | Model: %s\n\n",
                          st.repo_dir, st.role, st.total_indexed, st.history_count, MAX_HISTORY_TURNS, st.model);
                 chat_append(&st.log, info);
             } else if (strncmp(input, "/index", 6) == 0 && (input[6] == '\0' || input[6] == ' ')) {
@@ -1151,7 +1151,7 @@ int tui_run(RagDB *db, const char *initial_dir, const char *default_model, int f
                 if (*m) {
                     snprintf(st.model, sizeof(st.model), "%s", m);
                     char info[256];
-                    snprintf(info, sizeof(info), "[Sistem] Model diubah ke: %s\n\n", st.model);
+                    snprintf(info, sizeof(info), "[System] Model changed to: %s\n\n", st.model);
                     chat_append(&st.log, info);
                 }
             } else if (strncmp(input, "/search ", 8) == 0) {
@@ -1160,7 +1160,7 @@ int tui_run(RagDB *db, const char *initial_dir, const char *default_model, int f
                 reset_context_chunks(&st);
                 if (*q && db_search(db, q, 6, &st.chunks, &st.chunk_count) == 0) {
                     char info[256];
-                    snprintf(info, sizeof(info), "[Search] Ditemukan %d chunk untuk '%s' (tekan Tab untuk pindah).\n\n",
+                    snprintf(info, sizeof(info), "[Search] Found %d chunks for '%s' (press Tab to cycle).\n\n",
                              st.chunk_count, q);
                     chat_append(&st.log, info);
                 }
@@ -1170,7 +1170,7 @@ int tui_run(RagDB *db, const char *initial_dir, const char *default_model, int f
                 reset_context_chunks(&st);
                 if (*f && db_search_file(db, f, 10, &st.chunks, &st.chunk_count) == 0) {
                     char info[256];
-                    snprintf(info, sizeof(info), "[File] Memuat %d chunk yang cocok dengan '%s'.\n\n",
+                    snprintf(info, sizeof(info), "[File] Loaded %d chunks matching '%s'.\n\n",
                              st.chunk_count, f);
                     chat_append(&st.log, info);
                 }
@@ -1181,9 +1181,9 @@ int tui_run(RagDB *db, const char *initial_dir, const char *default_model, int f
                     handle_fix_command(&st, db, inst);
                 }
             } else if (input[0] == '/') {
-                chat_append(&st.log, "[Sistem] Perintah: /agent, /new, /add, /fix, /undo, /diff, /commit, /fetch, /export, /run, /role, /files, /file, /edit, /quit.\n\n");
+                chat_append(&st.log, "[System] Commands: /agent, /new, /add, /fix, /undo, /diff, /commit, /fetch, /export, /run, /role, /files, /file, /edit, /quit.\n\n");
             } else {
-                chat_append(&st.log, "Anda > ");
+                chat_append(&st.log, "You  > ");
                 chat_append(&st.log, input);
                 chat_append(&st.log, "\n\n");
 
@@ -1198,16 +1198,16 @@ int tui_run(RagDB *db, const char *initial_dir, const char *default_model, int f
                 st.capture_reply = 1;
                 chat_append(&st.log, "AI   > ");
                 st.abort_stream = 0;
-                render_ui(&st, "", "Menghubungi Ollama...");
+                render_ui(&st, "", "Contacting Ollama...");
 
                 int rc = ollama_ask_stream("http://localhost:11434", st.model, st.role, input,
                                            st.history, st.history_count,
                                            st.chunks, st.chunk_count, tui_stream_token_cb, &st);
                 st.capture_reply = 0;
                 if (st.abort_stream) {
-                    chat_append(&st.log, "\n[Dibatalkan oleh pengguna]\n\n");
+                    chat_append(&st.log, "\n[Cancelled by user]\n\n");
                 } else if (rc != 0) {
-                    chat_append(&st.log, "\n[Error] Gagal terhubung ke Ollama (pastikan 'ollama serve' aktif).\n\n");
+                    chat_append(&st.log, "\n[Error] Failed to connect to Ollama (ensure 'ollama serve' is running).\n\n");
                 } else {
                     chat_append(&st.log, "\n\n");
                     history_push(&st, input, st.last_ai_reply.text);
